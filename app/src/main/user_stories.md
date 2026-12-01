@@ -1,4 +1,4 @@
-# User Story Template
+## Admin User Stories
 
 **Admin User Stories**
 _As a [Admin], I want [feature/goal], so that [reason]._
@@ -10,6 +10,7 @@ _As a [Admin], I want [feature/goal], so that [reason]._
 4.  Delete doctor's profile from the portal
 5.  Run a stored procedure in MySQL CLI to get the number of appointments per month and track usage statistics
 
+# Patient User Stories
 **Patient User Stories**
 _As a [Patient], I want [feature/goal], so that [reason]._
 
@@ -22,6 +23,7 @@ _As a [Patient], I want [feature/goal], so that [reason]._
 5.  Log in and book an hour-long appointment to consult with a doctor
 6.  View my upcoming appointments so that I can prepare accordingly
 
+# Doctor User Stories
 **Doctor User Stories**
 _As a [Doctor], I want [feature/goal], so that [reason]._
 
