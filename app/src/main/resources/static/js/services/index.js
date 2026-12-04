@@ -56,3 +56,99 @@
     - Log the error to the console
     - Show a generic error message
 */
+
+import { openModal } from '../components/modals.js';
+import { API_BASE_URL } from '../config/config.js';
+
+// Define API endpoints using the base URL
+const ADMIN_API = `${API_BASE_URL}/admin/login`;
+const DOCTOR_API = `${API_BASE_URL}/doctor/login`;
+
+// Ensure DOM elements are available after page load
+window.onload = function () {
+    const adminBtn = document.getElementById('adminLogin');
+    const doctorBtn = document.getElementById('doctorLogin');
+
+    if (adminBtn) {
+        adminBtn.addEventListener('click', () => {
+            openModal('adminLogin');
+        });
+    }
+
+    if (doctorBtn) {
+        doctorBtn.addEventListener('click', () => {
+            openModal('doctorLogin');
+        });
+    }
+};
+
+// Global Admin Login Handler
+window.adminLoginHandler = async function () {
+    try {
+        // Step 1: Get entered username and password
+        const username = document.getElementById('adminUsername').value;
+        const password = document.getElementById('adminPassword').value;
+
+        // Step 2: Create admin credentials object
+        const admin = { username, password };
+
+        // Step 3: Send POST request to ADMIN_API
+        const response = await fetch(ADMIN_API, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(admin),
+        });
+
+        // Step 4: Handle successful response
+        if (response.ok) {
+            const data = await response.json();
+            localStorage.setItem('token', data.token);
+            selectRole('admin');
+        } else {
+            // Step 5: Handle invalid credentials or failed login
+            alert('Invalid admin username or password.');
+        }
+    } catch (error) {
+        // Step 6: Handle network or server errors
+        console.error('Admin login error:', error);
+        alert('An error occurred during login. Please try again later.');
+    }
+};
+
+// Global Doctor Login Handler
+window.doctorLoginHandler = async function () {
+    try {
+        // Step 1: Get entered email and password
+        const email = document.getElementById('doctorEmail').value;
+        const password = document.getElementById('doctorPassword').value;
+
+        // Step 2: Create doctor credentials object
+        const doctor = { email, password };
+
+        // Step 3: Send POST request to DOCTOR_API
+        const response = await fetch(DOCTOR_API, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(doctor),
+        });
+
+        // Step 4: Handle successful response
+        if (response.ok) {
+            const data = await response.json();
+            localStorage.setItem('token', data.token);
+            selectRole('doctor');
+        } else {
+            // Step 5: Handle invalid credentials
+            alert('Invalid doctor email or password.');
+        }
+    } catch (error) {
+        // Step 6: Handle errors gracefully
+        console.error('Doctor login error:', error);
+        alert('An error occurred during login. Please try again later.');
+    }
+};
+

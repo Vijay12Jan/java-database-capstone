@@ -51,3 +51,99 @@
 
    Catch any other errors, alert the user, and return a default empty result
 */
+
+import { API_BASE_URL } from '../config/config.js'; // Update path/export name if needed
+
+// Define the base endpoint for doctor-related actions
+const DOCTOR_API = `${API_BASE_URL}/doctor`;
+
+/**
+ * Fetch the list of all doctors from the API
+ */
+export async function getDoctors() {
+    try {
+        const response = await fetch(DOCTOR_API, {
+            method: 'GET',
+        });
+
+        const data = await response.json();
+        return data.doctors || [];
+    } catch (error) {
+        console.error('Error fetching doctors:', error);
+        return [];
+    }
+}
+
+/**
+ * Delete a specific doctor using their ID and an authentication token
+ */
+export async function deleteDoctor(id, token) {
+    try {
+        const response = await fetch(`${DOCTOR_API}/${id}/${token}`, {
+            method: 'DELETE',
+        });
+
+        const data = await response.json();
+        return {
+            success: response.ok,
+            message: data.message || (response.ok ? 'Doctor deleted successfully.' : 'Failed to delete doctor.'),
+        };
+    } catch (error) {
+        console.error('Error deleting doctor:', error);
+        return {
+            success: false,
+            message: 'An error occurred while deleting the doctor.',
+        };
+    }
+}
+
+/**
+ * Save (create) a new doctor using a POST request
+ */
+export async function saveDoctor(doctor, token) {
+    try {
+        const response = await fetch(`${DOCTOR_API}/${token}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(doctor),
+        });
+
+        const data = await response.json();
+        return {
+            success: response.ok,
+            message: data.message || (response.ok ? 'Doctor saved successfully.' : 'Failed to save doctor.'),
+        };
+    } catch (error) {
+        console.error('Error saving doctor:', error);
+        return {
+            success: false,
+            message: 'An error occurred while saving the doctor.',
+        };
+    }
+}
+
+/**
+ * Fetch doctors based on filtering criteria (name, time, and specialty)
+ */
+export async function filterDoctors(name, time, specialty) {
+    try {
+        const response = await fetch(`${DOCTOR_API}/filter/${name}/${time}/${specialty}`, {
+            method: 'GET',
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            return data;
+        } else {
+            console.error('Failed to filter doctors. Status:', response.status);
+            return { doctors: [] };
+        }
+    } catch (error) {
+        console.error('Error filtering doctors:', error);
+        alert('An error occurred while filtering doctors.');
+        return { doctors: [] };
+    }
+}
+

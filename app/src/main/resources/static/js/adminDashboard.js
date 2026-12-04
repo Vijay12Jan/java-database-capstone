@@ -70,3 +70,148 @@
 
     If saving fails, show an error message
 */
+
+import { openModal, closeModal } from './components/modals.js';
+import { getDoctors, filterDoctors, saveDoctor } from './services/doctorServices.js';
+import { createDoctorCard } from './components/doctorCard.js';
+
+// Attach click listener to "Add Doctor" button and filter controls once DOM is loaded
+document.addEventListener('DOMContentLoaded', () => {
+    const addDoctorBtn = document.getElementById('addDocBtn');
+    if (addDoctorBtn) {
+        addDoctorBtn.addEventListener('click', () => {
+            openModal('addDoctor');
+        });
+    }
+
+    // Load all doctor cards on initial page load
+    loadDoctorCards();
+
+    // Attach 'input' and 'change' event listeners to search bar and filter dropdowns
+    const searchBar = document.getElementById('searchBar');
+    const filterTime = document.getElementById('filterTime');
+    const filterSpecialty = document.getElementById('filterSpecialty');
+
+    if (searchBar) {
+        searchBar.addEventListener('input', filterDoctorsOnChange);
+    }
+    if (filterTime) {
+        filterTime.addEventListener('change', filterDoctorsOnChange);
+    }
+    if (filterSpecialty) {
+        filterSpecialty.addEventListener('change', filterDoctorsOnChange);
+    }
+});
+
+/**
+ * Fetch all doctors and display them as cards
+ */
+async function loadDoctorCards() {
+    try {
+        const doctors = await getDoctors();
+        const contentDiv = document.getElementById('content');
+        contentDiv.innerHTML = '';
+
+        doctors.forEach((doctor) => {
+            const card = createDoctorCard(doctor);
+            contentDiv.appendChild(card);
+        });
+    } catch (error) {
+        console.error('Error loading doctor cards:', error);
+    }
+}
+
+/**
+ * Filter doctors based on name, available time, and specialty
+ */
+async function filterDoctorsOnChange() {
+    try {
+        const nameInput = document.getElementById('searchBar').value.trim();
+        const timeInput = document.getElementById('filterTime').value;
+        const specialtyInput = document.getElementById('filterSpecialty').value;
+
+        // Normalize empty values to null
+        const name = nameInput || null;
+        const time = timeInput || null;
+        const specialty = specialtyInput || null;
+
+        const result = await filterDoctors(name, time, specialty);
+        const doctors = result.doctors || [];
+
+        if (doctors.length > 0) {
+            renderDoctorCards(doctors);
+        } else {
+            const contentDiv = document.getElementById('content');
+            contentDiv.innerHTML = '<p>No doctors found with the given filters.</p>';
+        }
+    } catch (error) {
+        console.error('Error filtering doctors:', error);
+        alert('An error occurred while filtering doctors.');
+    }
+}
+
+/**
+ * Helper function to render a list of doctors passed to it
+ */
+function renderDoctorCards(doctors) {
+    const contentDiv = document.getElementById('content');
+    contentDiv.innerHTML = '';
+
+    doctors.forEach((doctor) => {
+        const card = createDoctorCard(doctor);
+        contentDiv.appendChild(card);
+    });
+}
+
+/**
+ * Collect form data and add a new doctor to the system
+ */
+window.adminAddDoctor = async function () {
+    try {
+        // Collect input values from the modal form
+        const name = document.getElementById('doctorName').value.trim();
+        const email = document.getElementById('doctorEmail').value.trim();
+        const phone = document.getElementById('doctorPhone').value.trim();
+        const password = document.getElementById('doctorPassword').value;
+        const specialty = document.getElementById('doctorSpecialty').value;
+
+        // Collect selected available times (e.g., from checked checkboxes)
+        const availableTimes = Array.from(
+            document.querySelectorAll('input[name="availableTimes"]:checked')
+        ).map((checkbox) => checkbox.value);
+
+        // Retrieve authentication token from localStorage
+        const token = localStorage.getItem('token');
+        if (!token) {
+            alert('Authentication token missing. Please log in again.');
+            return;
+        }
+
+        // Build doctor object
+        const doctor = {
+            name,
+            email,
+            phone,
+            password,
+            specialty,
+            availableTimes,
+        };
+
+        // Call saveDoctor service
+        const response = await saveDoctor(doctor, token);
+
+        if (response.success) {
+            alert(response.message || 'Doctor added successfully!');
+            if (typeof closeModal === 'function') {
+                closeModal('addDoctor');
+            }
+            window.location.reload();
+        } else {
+            alert(response.message || 'Failed to add doctor.');
+        }
+    } catch (error) {
+        console.error('Error adding doctor:', error);
+        alert('An unexpected error occurred while adding the doctor.');
+    }
+};
+
