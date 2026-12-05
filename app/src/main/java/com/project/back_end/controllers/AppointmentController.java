@@ -1,18 +1,37 @@
 package com.project.back_end.controllers;
 
 
+import com.project.back_end.models.Appointment;
+import com.project.back_end.services.AppointmentService;
+import com.project.back_end.services.Service;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/appointments")
 public class AppointmentController {
 
 // 1. Set Up the Controller Class:
 //    - Annotate the class with `@RestController` to define it as a REST API controller.
 //    - Use `@RequestMapping("/appointments")` to set a base path for all appointment-related endpoints.
 //    - This centralizes all routes that deal with booking, updating, retrieving, and canceling appointments.
-
+    private final AppointmentService appointmentService;
+    private final Service service;
 
 // 2. Autowire Dependencies:
 //    - Inject `AppointmentService` for handling the business logic specific to appointments.
 //    - Inject the general `Service` class, which provides shared functionality like token validation and appointment checks.
-
+    public AppointmentController(AppointmentService appointmentService, Service service) {
+        this.appointmentService = appointmentService;
+        this.service = service;
+    }
 
 // 3. Define the `getAppointments` Method:
 //    - Handles HTTP GET requests to fetch appointments based on date and patient name.
@@ -44,5 +63,80 @@ public class AppointmentController {
 //    - Validates the token for `"patient"` role to ensure the user is authorized to cancel the appointment.
 //    - Calls `AppointmentService` to handle the cancellation process and returns the result.
 
+    @GetMapping("/{date}/{patientName}/{token}")
+    public ResponseEntity<Map<String, Object>> getAppointments(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @PathVariable String patientName,
+            @PathVariable String token) {
+
+        ResponseEntity<Map<String, String>> validationResponse = service.validateToken(token, "doctor");
+        if (validationResponse.getStatusCode() != HttpStatus.OK) {
+            Map<String, Object> errorBody = new HashMap<>(validationResponse.getBody());
+            return new ResponseEntity<>(errorBody, validationResponse.getStatusCode());
+        }
+
+        Map<String, Object> appointments = appointmentService.getAppointment(patientName, date, token);
+        return new ResponseEntity<>(appointments, HttpStatus.OK);
+    }
+
+    // 4. Define the bookAppointment Method
+    @PostMapping("/{token}")
+    public ResponseEntity<Map<String, String>> bookAppointment(
+            @Valid @RequestBody Appointment appointment,
+            @PathVariable String token) {
+
+        ResponseEntity<Map<String, String>> validationResponse = service.validateToken(token, "patient");
+        if (validationResponse.getStatusCode() != HttpStatus.OK) {
+            return validationResponse;
+        }
+
+        Map<String, String> response = new HashMap<>();
+        int availabilityStatus = service.validateAppointment(appointment);
+
+        if (availabilityStatus == -1) {
+            response.put("message", "Invalid doctor ID");
+            return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+        } else if (availabilityStatus == 0) {
+            response.put("message", "Selected time slot is unavailable or already booked");
+            return new ResponseEntity<>(response, HttpStatus.CONFLICT);
+        }
+
+        int booked = appointmentService.bookAppointment(appointment);
+        if (booked == 1) {
+            response.put("message", "Appointment booked successfully");
+            return new ResponseEntity<>(response, HttpStatus.CREATED);
+        } else {
+            response.put("message", "Failed to book appointment due to an internal error");
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // 5. Define the updateAppointment Method
+    @PutMapping("/{token}")
+    public ResponseEntity<Map<String, String>> updateAppointment(
+            @Valid @RequestBody Appointment appointment,
+            @PathVariable String token) {
+
+        ResponseEntity<Map<String, String>> validationResponse = service.validateToken(token, "patient");
+        if (validationResponse.getStatusCode() != HttpStatus.OK) {
+            return validationResponse;
+        }
+
+        return appointmentService.updateAppointment(appointment);
+    }
+
+    // 6. Define the cancelAppointment Method
+    @DeleteMapping("/{id}/{token}")
+    public ResponseEntity<Map<String, String>> cancelAppointment(
+            @PathVariable long id,
+            @PathVariable String token) {
+
+        ResponseEntity<Map<String, String>> validationResponse = service.validateToken(token, "patient");
+        if (validationResponse.getStatusCode() != HttpStatus.OK) {
+            return validationResponse;
+        }
+
+        return appointmentService.cancelAppointment(id, token);
+    }
 
 }

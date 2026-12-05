@@ -32,7 +32,7 @@ private final Service service;
 //    - If invalid, redirects to the root URL, likely the login or home page.
 @GetMapping("/adminDashboard/{token}")
 public String adminDashboard(@PathVariable String token) {
-    Map<String, String> validationResult = service.validateToken(token, "admin");
+    Map<String, String> validationResult = service.validateToken(token, "admin").getBody();
     if (validationResult.isEmpty()) {
         return "admin/adminDashboard";
     }
@@ -48,7 +48,7 @@ public String adminDashboard(@PathVariable String token) {
 
     @GetMapping("/doctorDashboard/{token}")
     public String doctorDashboard(@PathVariable String token) {
-        Map<String, String> validationResult = service.validateToken(token, "doctor");
+        Map<String, String> validationResult = service.validateToken(token, "doctor").getBody();
         if (validationResult.isEmpty()) {
             return "doctor/doctorDashboard";
         }

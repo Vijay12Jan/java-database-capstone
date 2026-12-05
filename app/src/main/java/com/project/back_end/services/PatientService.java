@@ -1,16 +1,44 @@
 package com.project.back_end.services;
 
+import com.project.back_end.DTO.AppointmentDTO;
+import com.project.back_end.models.Appointment;
+import com.project.back_end.models.Patient;
+import com.project.back_end.repo.AppointmentRepository;
+import com.project.back_end.repo.PatientRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
 public class PatientService {
 // 1. **Add @Service Annotation**:
 //    - The `@Service` annotation is used to mark this class as a Spring service component. 
 //    - It will be managed by Spring's container and used for business logic related to patients and appointments.
 //    - Instruction: Ensure that the `@Service` annotation is applied above the class declaration.
-
+    private static final Logger logger = LoggerFactory.getLogger(PatientService.class);
+    private final PatientRepository patientRepository;
+    private final AppointmentRepository appointmentRepository;
+    private final TokenService tokenService;
 // 2. **Constructor Injection for Dependencies**:
 //    - The `PatientService` class has dependencies on `PatientRepository`, `AppointmentRepository`, and `TokenService`.
 //    - These dependencies are injected via the constructor to maintain good practices of dependency injection and testing.
 //    - Instruction: Ensure constructor injection is used for all the required dependencies.
-
+    public PatientService(
+        PatientRepository patientRepository,
+        AppointmentRepository appointmentRepository,
+        TokenService tokenService) {
+        this.patientRepository = patientRepository;
+        this.appointmentRepository = appointmentRepository;
+        this.tokenService = tokenService;
+    }
 // 3. **createPatient Method**:
 //    - Creates a new patient in the database. It saves the patient object using the `PatientRepository`.
 //    - If the patient is successfully saved, the method returns `1`; otherwise, it logs the error and returns `0`.
@@ -53,6 +81,164 @@ public class PatientService {
 //    - The service uses `AppointmentDTO` to transfer appointment-related data between layers. This ensures that sensitive or unnecessary data (e.g., password or private patient information) is not exposed in the response.
 //    - Instruction: Ensure that DTOs are used appropriately to limit the exposure of internal data and only send the relevant fields to the client.
 
+    // 3. createPatient Method
+    @Transactional
+    public int createPatient(Patient patient) {
+        try {
+            patientRepository.save(patient);
+            return 1;
+        } catch (Exception e) {
+            logger.error("Error saving patient: {}", e.getMessage(), e);
+            return 0;
+        }
+    }
+
+    // 4. getPatientAppointment Method
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> getPatientAppointment(Long id, String token) {
+        Map<String, Object> response = new HashMap<>();
+        try {
+            String email = tokenService.extractEmail(token);
+            Patient patient = patientRepository.findByEmail(email);
+
+            if (patient == null || !patient.getId().equals(id)) {
+                response.put("message", "Unauthorized access to patient appointments");
+                return new ResponseEntity<>(response, HttpStatus.UNAUTHORIZED);
+            }
+
+            List<Appointment> appointments = appointmentRepository.findByPatientId(id);
+            List<AppointmentDTO> appointmentDTOs = appointments.stream()
+                    .map(this::convertToDTO)
+                    .collect(Collectors.toList());
+
+            response.put("appointments", appointmentDTOs);
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (Exception e) {
+            logger.error("Error fetching patient appointments for ID {}: {}", id, e.getMessage(), e);
+            response.put("message", "Internal server error while retrieving appointments");
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // 5. filterByCondition Method
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> filterByCondition(String condition, Long id) {
+        Map<String, Object> response = new HashMap<>();
+        try {
+            int status;
+            if ("future".equalsIgnoreCase(condition)) {
+                status = 0;
+            } else if ("past".equalsIgnoreCase(condition)) {
+                status = 1;
+            } else {
+                response.put("message", "Invalid condition. Use 'past' or 'future'.");
+                return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+            }
+
+            List<Appointment> appointments = appointmentRepository.findByPatient_IdAndStatusOrderByAppointmentTimeAsc(id, status);
+            List<AppointmentDTO> appointmentDTOs = appointments.stream()
+                    .map(this::convertToDTO)
+                    .collect(Collectors.toList());
+
+            response.put("appointments", appointmentDTOs);
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (Exception e) {
+            logger.error("Error filtering appointments by condition '{}' for patient ID {}: {}", condition, id, e.getMessage(), e);
+            response.put("message", "Internal server error while filtering appointments");
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // 6. filterByDoctor Method
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> filterByDoctor(String name, Long patientId) {
+        Map<String, Object> response = new HashMap<>();
+        try {
+            List<Appointment> appointments = appointmentRepository.filterByDoctorNameAndPatientId(name, patientId);
+            List<AppointmentDTO> appointmentDTOs = appointments.stream()
+                    .map(this::convertToDTO)
+                    .collect(Collectors.toList());
+
+            response.put("appointments", appointmentDTOs);
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (Exception e) {
+            logger.error("Error filtering appointments by doctor '{}' for patient ID {}: {}", name, patientId, e.getMessage(), e);
+            response.put("message", "Internal server error while filtering appointments by doctor");
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // 7. filterByDoctorAndCondition Method
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> filterByDoctorAndCondition(String condition, String name, long patientId) {
+        Map<String, Object> response = new HashMap<>();
+        try {
+            int status;
+            if ("future".equalsIgnoreCase(condition)) {
+                status = 0;
+            } else if ("past".equalsIgnoreCase(condition)) {
+                status = 1;
+            } else {
+                response.put("message", "Invalid condition. Use 'past' or 'future'.");
+                return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+            }
+
+            List<Appointment> appointments = appointmentRepository
+                    .filterByDoctorNameAndPatientIdAndStatus(name, patientId, status);
+            List<AppointmentDTO> appointmentDTOs = appointments.stream()
+                    .map(this::convertToDTO)
+                    .collect(Collectors.toList());
+
+            response.put("appointments", appointmentDTOs);
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (Exception e) {
+            logger.error("Error filtering appointments by doctor '{}' and condition '{}' for patient ID {}: {}",
+                    name, condition, patientId, e.getMessage(), e);
+            response.put("message", "Internal server error while filtering appointments");
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // 8. getPatientDetails Method
+    @Transactional(readOnly = true)
+    public ResponseEntity<Map<String, Object>> getPatientDetails(String token) {
+        Map<String, Object> response = new HashMap<>();
+        try {
+            String email = tokenService.extractEmail(token);
+            Patient patient = patientRepository.findByEmail(email);
+
+            if (patient == null) {
+                response.put("message", "Patient not found");
+                return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+            }
+
+            response.put("patient", patient);
+            return new ResponseEntity<>(response, HttpStatus.OK);
+        } catch (Exception e) {
+            logger.error("Error fetching patient details from token: {}", e.getMessage(), e);
+            response.put("message", "Internal server error while retrieving patient details");
+            return new ResponseEntity<>(response, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // Helper method to convert Appointment entity to AppointmentDTO
+    private AppointmentDTO convertToDTO(Appointment appointment) {
+        return new AppointmentDTO(
+                appointment.getId(),
+                appointment.getDoctor().getId(),
+                appointment.getDoctor().getName(),
+                appointment.getPatient().getId(),
+                appointment.getPatient().getName(),
+                appointment.getPatient().getEmail(),
+                appointment.getPatient().getAddress(),
+                appointment.getAppointmentTime(),
+                appointment.getStatus(),
+                appointment.getAppointmentDate(),
+                appointment.getAppointmentTimeOnly(),
+                appointment.getEndTime()
+
+        );
+    }
 
 
 }

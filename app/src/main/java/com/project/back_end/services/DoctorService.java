@@ -1,6 +1,28 @@
 package com.project.back_end.services;
 
+
+import com.project.back_end.DTO.Login;
+import com.project.back_end.models.Appointment;
+import com.project.back_end.models.Doctor;
+import com.project.back_end.repo.AppointmentRepository;
+import com.project.back_end.repo.DoctorRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
 public class DoctorService {
+    private final DoctorRepository doctorRepository;
+    private final AppointmentRepository appointmentRepository;
+    private final TokenService tokenService;
 
 // 1. **Add @Service Annotation**:
 //    - This class should be annotated with `@Service` to indicate that it is a service layer class.
@@ -11,7 +33,14 @@ public class DoctorService {
 //    - The `DoctorService` class depends on `DoctorRepository`, `AppointmentRepository`, and `TokenService`.
 //    - These dependencies should be injected via the constructor for proper dependency management.
 //    - Instruction: Ensure constructor injection is used for injecting dependencies into the service.
-
+    public DoctorService(
+            DoctorRepository doctorRepository,
+            AppointmentRepository appointmentRepository,
+            TokenService tokenService) {
+        this.doctorRepository = doctorRepository;
+        this.appointmentRepository = appointmentRepository;
+        this.tokenService = tokenService;
+    }
 // 3. **Add @Transactional Annotation for Methods that Modify or Fetch Database Data**:
 //    - Methods like `getDoctorAvailability`, `getDoctors`, `findDoctorByName`, `filterDoctorsBy*` should be annotated with `@Transactional`.
 //    - The `@Transactional` annotation ensures that database operations are consistent and wrapped in a single transaction.
@@ -88,5 +117,249 @@ public class DoctorService {
 //    - The method checks all doctors' available times and returns those available during the specified time period.
 //    - Instruction: Ensure proper filtering logic to handle AM/PM time periods.
 
-   
+    @Transactional(readOnly = true)
+    public List<String> getDoctorAvailability(Long doctorId, LocalDate date) {
+        Optional<Doctor> doctorOpt = doctorRepository.findById(doctorId);
+        if (doctorOpt.isEmpty()) {
+            return List.of();
+        }
+
+        Doctor doctor = doctorOpt.get();
+        List<String> availableTimes = doctor.getAvailableTimes();
+        if (availableTimes == null || availableTimes.isEmpty()) {
+            return List.of();
+        }
+
+        LocalDateTime startOfDay = date.atStartOfDay();
+        LocalDateTime endOfDay = date.atTime(LocalTime.MAX);
+
+        List<Appointment> appointments = appointmentRepository
+                .findByDoctorIdAndAppointmentTimeBetween(doctorId, startOfDay, endOfDay);
+
+        // Extract booked time slots (formatted as HH:mm)
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("HH:mm");
+        Set<String> bookedSlots = appointments.stream()
+                .map(app -> app.getAppointmentTime().toLocalTime().format(formatter))
+                .collect(Collectors.toSet());
+
+        // Filter out slots whose start time matches an existing appointment
+        return availableTimes.stream()
+                .filter(slot -> {
+                    String slotStart = slot.contains("-") ? slot.split("-")[0].trim() : slot.trim();
+                    return !bookedSlots.contains(slotStart);
+                })
+                .collect(Collectors.toList());
+    }
+
+    // 5. saveDoctor Method
+    @Transactional
+    public int saveDoctor(Doctor doctor) {
+        try {
+            Doctor existingDoctor = doctorRepository.findByEmail(doctor.getEmail());
+            if (existingDoctor != null) {
+                return -1; // Conflict: email already exists
+            }
+            doctorRepository.save(doctor);
+            return 1; // Success
+        } catch (Exception e) {
+            return 0; // Internal error
+        }
+    }
+
+    // 6. updateDoctor Method
+    @Transactional
+    public int updateDoctor(Doctor doctor) {
+        try {
+            Optional<Doctor> existingOpt = doctorRepository.findById(doctor.getId());
+            if (existingOpt.isEmpty()) {
+                return -1; // Doctor not found
+            }
+            doctorRepository.save(doctor);
+            return 1; // Success
+        } catch (Exception e) {
+            return 0; // Internal error
+        }
+    }
+
+    // 7. getDoctors Method
+    @Transactional(readOnly = true)
+    public List<Doctor> getDoctors() {
+        List<Doctor> doctors = doctorRepository.findAll();
+        // Force initialization of lazy-loaded availableTimes collection within transaction
+        doctors.forEach(d -> {
+            if (d.getAvailableTimes() != null) {
+                d.getAvailableTimes().size();
+            }
+        });
+        return doctors;
+    }
+
+    // 8. deleteDoctor Method
+    @Transactional
+    public int deleteDoctor(long id) {
+        try {
+            Optional<Doctor> doctorOpt = doctorRepository.findById(id);
+            if (doctorOpt.isEmpty()) {
+                return -1; // Doctor not found
+            }
+            appointmentRepository.deleteAllByDoctorId(id);
+            doctorRepository.deleteById(id);
+            return 1; // Success
+        } catch (Exception e) {
+            return 0; // Internal error
+        }
+    }
+
+    // 9. validateDoctor Method
+    public ResponseEntity<Map<String, String>> validateDoctor(Login login) {
+        Map<String, String> response = new HashMap<>();
+
+        Doctor doctor = doctorRepository.findByEmail(login.getEmail());
+        if (doctor == null) {
+            response.put("message", "Invalid email or password");
+            return new ResponseEntity<>(response, HttpStatus.UNAUTHORIZED);
+        }
+
+        if (!doctor.getPassword().equals(login.getPassword())) {
+            response.put("message", "Invalid email or password");
+            return new ResponseEntity<>(response, HttpStatus.UNAUTHORIZED);
+        }
+
+        String token = tokenService.generateToken(doctor.getEmail());
+        response.put("token", token);
+        response.put("message", "Login successful");
+        return new ResponseEntity<>(response, HttpStatus.OK);
+    }
+
+    // 10. findDoctorByName Method
+    @Transactional(readOnly = true)
+    public Map<String, Object> findDoctorByName(String name) {
+        Map<String, Object> result = new HashMap<>();
+        List<Doctor> doctors = doctorRepository.findByNameLike(name);
+        doctors.forEach(d -> {
+            if (d.getAvailableTimes() != null) {
+                d.getAvailableTimes().size();
+            }
+        });
+        result.put("doctors", doctors);
+        return result;
+    }
+
+    // 11. filterDoctorsByNameSpecilityandTime Method
+    @Transactional(readOnly = true)
+    public Map<String, Object> filterDoctorsByNameSpecilityandTime(String name, String specialty, String amOrPm) {
+        Map<String, Object> result = new HashMap<>();
+        List<Doctor> doctors = doctorRepository.findByNameContainingIgnoreCaseAndSpecialtyIgnoreCase(name, specialty);
+        List<Doctor> filtered = filterDoctorByTime(doctors, amOrPm);
+        result.put("doctors", filtered);
+        return result;
+    }
+
+    // 12. filterDoctorByTime Method (helper filtering a given list of doctors by AM/PM)
+    public List<Doctor> filterDoctorByTime(List<Doctor> doctors, String amOrPm) {
+        if (amOrPm == null || amOrPm.trim().isEmpty()) {
+            return doctors;
+        }
+        String period = amOrPm.trim().toUpperCase();
+
+        return doctors.stream()
+                .filter(doctor -> {
+                    if (doctor.getAvailableTimes() == null) {
+                        return false;
+                    }
+                    // Ensure collection is initialized
+                    doctor.getAvailableTimes().size();
+                    return doctor.getAvailableTimes().stream().anyMatch(slot -> isSlotInPeriod(slot, period));
+                })
+                .collect(Collectors.toList());
+    }
+
+    // 13. filterDoctorByNameAndTime Method
+    @Transactional(readOnly = true)
+    public Map<String, Object> filterDoctorByNameAndTime(String name, String amOrPm) {
+        Map<String, Object> result = new HashMap<>();
+        List<Doctor> doctors = doctorRepository.findByNameLike(name);
+        List<Doctor> filtered = filterDoctorByTime(doctors, amOrPm);
+        result.put("doctors", filtered);
+        return result;
+    }
+
+    // 14. filterDoctorByNameAndSpecility Method
+    @Transactional(readOnly = true)
+    public Map<String, Object> filterDoctorByNameAndSpecility(String name, String specialty) {
+        Map<String, Object> result = new HashMap<>();
+        List<Doctor> doctors = doctorRepository.findByNameContainingIgnoreCaseAndSpecialtyIgnoreCase(name, specialty);
+        doctors.forEach(d -> {
+            if (d.getAvailableTimes() != null) {
+                d.getAvailableTimes().size();
+            }
+        });
+        result.put("doctors", doctors);
+        return result;
+    }
+
+    // 15. filterDoctorByTimeAndSpecility Method
+    @Transactional(readOnly = true)
+    public Map<String, Object> filterDoctorByTimeAndSpecility(String specialty, String amOrPm) {
+        Map<String, Object> result = new HashMap<>();
+        List<Doctor> doctors = doctorRepository.findBySpecialtyIgnoreCase(specialty);
+        List<Doctor> filtered = filterDoctorByTime(doctors, amOrPm);
+        result.put("doctors", filtered);
+        return result;
+    }
+
+    // 16. filterDoctorBySpecility Method
+    @Transactional(readOnly = true)
+    public Map<String, Object> filterDoctorBySpecility(String specialty) {
+        Map<String, Object> result = new HashMap<>();
+        List<Doctor> doctors = doctorRepository.findBySpecialtyIgnoreCase(specialty);
+        doctors.forEach(d -> {
+            if (d.getAvailableTimes() != null) {
+                d.getAvailableTimes().size();
+            }
+        });
+        result.put("doctors", doctors);
+        return result;
+    }
+
+    // 17. filterDoctorsByTime Method (fetches all doctors and filters by AM/PM)
+    @Transactional(readOnly = true)
+    public Map<String, Object> filterDoctorsByTime(String amOrPm) {
+        Map<String, Object> result = new HashMap<>();
+        List<Doctor> allDoctors = doctorRepository.findAll();
+        List<Doctor> filtered = filterDoctorByTime(allDoctors, amOrPm);
+        result.put("doctors", filtered);
+        return result;
+    }
+
+    private boolean isSlotInPeriod(String slot, String period) {
+        if (slot == null || slot.isBlank()) {
+            return false;
+        }
+        String upperSlot = slot.trim().toUpperCase();
+
+        // Handle explicit AM/PM labels if present
+        if (upperSlot.contains("AM")) {
+            return "AM".equals(period);
+        }
+        if (upperSlot.contains("PM")) {
+            return "PM".equals(period);
+        }
+
+        // Handle 24-hour format (e.g., "09:00-10:00" or "14:30")
+        try {
+            String startPart = upperSlot.contains("-") ? upperSlot.split("-")[0].trim() : upperSlot;
+            int hour = Integer.parseInt(startPart.split(":")[0].trim());
+            if ("AM".equals(period)) {
+                return hour < 12;
+            } else if ("PM".equals(period)) {
+                return hour >= 12;
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
+        return false;
+    }
+
+
 }
